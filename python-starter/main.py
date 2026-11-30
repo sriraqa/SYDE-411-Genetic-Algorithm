@@ -1,13 +1,14 @@
-"""Entry point for a NumPy, scikit-learn, and Matplotlib project."""
+"""Blank data-science starter.
+
+From this folder, install and run with:
+uv run --with numpy --with scikit-learn --with matplotlib python main.py
+"""
 
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 from sklearn.model_selection import train_test_split
-
-
-OUTPUT_DIR = Path(__file__).parent / "output"
 
 
 def main() -> None:
@@ -28,8 +29,7 @@ def main() -> None:
     ax.plot(x, y, label="Series")
     ax.legend()
 
-    OUTPUT_DIR.mkdir(exist_ok=True)
-    output_path = OUTPUT_DIR / "plot.png"
+    output_path = Path(__file__).with_name("plot.png")
     plt.savefig(output_path, dpi=150, bbox_inches="tight")
     plt.close()
     print(f"Saved plot to {output_path}")
