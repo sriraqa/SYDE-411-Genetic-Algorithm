@@ -21,6 +21,7 @@ from deap import algorithms, base, creator, tools
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
+import os
 import time
 from multiprocessing import Pool
 
@@ -301,10 +302,10 @@ BASELINE = dict(
 
 # Values to try for each parameter (others stay at BASELINE)
 SWEEP = {
-    "population_size": [25, 50, 100, 200],
-    "crossover_prob":  [0.3, 0.5, 0.7, 0.9],
-    "mutation_prob":   [0.1, 0.2, 0.4, 0.6],
-    "tournament_size": [2, 3, 5, 7],
+    "population_size": [10, 25, 50, 100, 200],
+    "crossover_prob":  [0.1, 0.3, 0.5, 0.7, 0.9, 1.0],
+    "mutation_prob":   [0.0, 0.1, 0.2, 0.4, 0.6, 0.8],
+    "tournament_size": [2, 3, 5, 7, 10, 15],
     "selection":       ["tournament", "roulette"],
     "crossover":       ["one_point", "two_point", "uniform"],
 }
@@ -501,7 +502,9 @@ def main() -> None:
     results = {}
     print(f"{'parameter':<17}{'value':>16}{'mean FIT':>10}{'std':>7}{'best':>8}"
           f"{'ATT':>8}{'unserved':>10}")
-    with Pool(initializer=_init, initargs=((travel, od, terminals, tmin),)) as pool:
+    # Leave 2 cores free so the computer stays usable while it runs
+    workers = max(1, (os.cpu_count() or 2) - 2)
+    with Pool(workers, initializer=_init, initargs=((travel, od, terminals, tmin),)) as pool:
         for name, v, p in configs:
             runs = pool.map(_job, [(s, p) for s in range(N_SEEDS)])
             r = {k: np.array([run[k] for run in runs]) for k in runs[0]}
@@ -520,6 +523,9 @@ def main() -> None:
                 "ATT (min)", "Mumford0 average travel time of best route set")
     plot_metric(results, here / "plots" / "unserved.png", "dun",
                 "Unserved demand (%)", "Mumford0 unserved demand of best route set", scale=100)
+    # Computational efficiency: wall-clock time of one GA run (lower is faster)
+    plot_metric(results, here / "plots" / "runtime.png", "secs",
+                "Runtime per run (s)", "Mumford0 runtime per GA run")
 
 
 if __name__ == "__main__":
