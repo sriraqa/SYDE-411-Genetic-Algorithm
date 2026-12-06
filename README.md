@@ -1,6 +1,6 @@
 Install dependencies:
 
-- Ensure you have uv: `brew install uw` (or install uv in a different way)
+- Ensure you have uv: `brew install uv` (or install uv in a different way)
 
 - `uv sync`
 
