@@ -34,12 +34,12 @@ W1, W2, W3 = 2.0, 1.0, 1.0       # weights on F1, F2, F3
 XM, K1, BETA1 = 20.0, 10.0, -0.5 # F1: detour tolerance (min), upper bound, slope
 BETA2 = 10.0                      # F2: scale on weighted transfer share
 A, B, C = 0.8, 0.15, 0.05        # F2: importance of 0 / 1 / 2 transfers
-K3, BETA3 = 10.0, -1.0           # F3: upper bound, penalty slope
+K3, BETA3 = 10.0, -10.0           # F3: upper bound, penalty slope
 
 # Extract travel time, number of passengers per hour, terminals from data folder
 # travel is travel time in minutes between nodes, od is the number of passengers per hour who want to go between nodes, terminals is where the routes may start/end
 def extract_data(instance_dir: Path, name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Read one instance, e.g. extract_data(DATA_ROOT / "Mandl/Mandl1", "mandl1").
+    """Read one instance, e.g. extract_data(DATA_ROOT / "Mumford/Mumford0", "Mumford0").
 
     Returns (0-based node indices):
         travel    n x n travel times in minutes, inf where there is no direct link
@@ -293,7 +293,7 @@ creator.create("FitnessMax", base.Fitness, weights=(1.0,))   # maximizing
 creator.create("Individual", list, fitness=creator.FitnessMax)
 
 BASELINE = dict(
-    population_size=50, route_size=8, crossover_prob=0.5, swap_prob=0.5,
+    population_size=50, route_size=12, crossover_prob=0.5, swap_prob=0.5,
     mutation_prob=0.2, tournament_size=3, max_generation=40,
     selection="tournament",   # "tournament" or "roulette"
     crossover="one_point",    # "one_point", "two_point" or "uniform" (uses swap_prob)
@@ -422,7 +422,37 @@ def plot_sensitivity(results, path):
         ax.set_ylabel("Final best FIT")
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower right", bbox_to_anchor=(0.97, 0.12), frameon=False)
-    fig.suptitle(f"Mandl1 parameter sensitivity ({N_SEEDS} seeds per setting)")
+    fig.suptitle(f"Mumford0 parameter sensitivity ({N_SEEDS} seeds per setting)")
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved {path}")
+
+
+def plot_metric(results, path, key, ylabel, title, scale=1.0):
+    """Mean ± std of one metric of the best route set (e.g. ATT or unserved) per setting."""
+    fig, axes = _grid(len(SWEEP))
+
+    for ax, (name, values) in zip(axes, SWEEP.items()):
+        values = list(values)
+        x = np.arange(len(values))
+        # ATT is inf if nothing is served, so skip those runs
+        data = [np.where(np.isfinite(r := _get(results, name, v)[key]), r, np.nan) * scale
+                for v in values]
+        mean = np.array([np.nanmean(d) for d in data])
+        std  = np.array([np.nanstd(d, ddof=1) for d in data])
+
+        ax.errorbar(x, mean, yerr=std, fmt="-o", color="C0", lw=2, ms=6, capsize=3)
+        ax.axvline(values.index(BASELINE[name]), color="0.6", lw=1, ls=":", zorder=0)
+
+        ax.set_xticks(x, [str(v).replace("_", " ") for v in values])
+        ax.set_xlim(-0.5, len(values) - 0.5)  # room so end labels don't collide
+        ax.set_title(_label(name))
+        ax.grid(axis="y", color="0.9")
+        ax.spines[["top", "right"]].set_visible(False)
+
+    for ax in axes[::3]:
+        ax.set_ylabel(ylabel)
+    fig.suptitle(f"{title} ({N_SEEDS} seeds per setting, mean ± 1 std)")
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"Saved {path}")
@@ -452,14 +482,14 @@ def plot_convergence(results, path):
 
     for ax in axes[::3]:
         ax.set_ylabel("Best FIT (mean of best seeds)")
-    fig.suptitle("Mandl1 convergence by parameter setting")
+    fig.suptitle("Mumford0 convergence by parameter setting")
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"Saved {path}")
 
 
 def main() -> None:
-    travel, od, terminals = extract_data(DATA_ROOT / "Mandl" / "Mandl1", "mandl1")
+    travel, od, terminals = extract_data(DATA_ROOT / "Mumford" / "Mumford0", "Mumford0")
     tmin = shortest_road_times(travel)
 
     configs = [("baseline", None, BASELINE)]
@@ -485,6 +515,11 @@ def main() -> None:
     (here / "plots").mkdir(exist_ok=True)
     plot_sensitivity(results, here / "plots" / "sensitivity.png")
     plot_convergence(results, here / "plots" / "convergence.png")
+    # ATT and unserved of each run's best route set (lower is better for both)
+    plot_metric(results, here / "plots" / "att.png", "att",
+                "ATT (min)", "Mumford0 average travel time of best route set")
+    plot_metric(results, here / "plots" / "unserved.png", "dun",
+                "Unserved demand (%)", "Mumford0 unserved demand of best route set", scale=100)
 
 
 if __name__ == "__main__":
