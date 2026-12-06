@@ -482,8 +482,9 @@ def main() -> None:
                   f"{r['att'].mean():>8.2f}{r['dun'].mean():>10.1%}")
 
     here = Path(__file__).parent
-    plot_sensitivity(results, here / "sensitivity.png")
-    plot_convergence(results, here / "convergence.png")
+    (here / "plots").mkdir(exist_ok=True)
+    plot_sensitivity(results, here / "plots" / "sensitivity.png")
+    plot_convergence(results, here / "plots" / "convergence.png")
 
 
 if __name__ == "__main__":
