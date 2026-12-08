@@ -13,12 +13,8 @@ from main import DATA_ROOT, extract_data
 
 INSTANCE_DIR = DATA_ROOT / "Mandl" / "Mandl1"
 
-# Terminal nodes (1-based, as numbered in the plot). Overrides the terminal
-# column in mandl1_nodes.txt, which marks every node as a terminal.
-TERMINALS = [1, 2, 4, 5, 7, 9, 11, 12, 13, 14]
 
-
-def plot_road_network(ax, travel, od, terminals, coords):
+def plot_road_network(ax, travel, od, coords):
     """Nodes at their map positions, links labelled with travel time,
     node size = total demand starting or ending there."""
     n = len(travel)
@@ -36,11 +32,7 @@ def plot_road_network(ax, travel, od, terminals, coords):
     # Nodes sized by demand (trips/hour leaving + arriving)
     activity = od.sum(axis=0) + od.sum(axis=1)
     sizes = 320 + 900 * activity / activity.max()
-    is_terminal = np.isin(np.arange(n), terminals)
-    ax.scatter(x[is_terminal], y[is_terminal], s=sizes[is_terminal], color="C1",
-               edgecolors="white", linewidths=2, zorder=3)
-    ax.scatter(x[~is_terminal], y[~is_terminal], s=sizes[~is_terminal], color="C0",
-               edgecolors="white", linewidths=2, zorder=3)
+    ax.scatter(x, y, s=sizes, color="C0", edgecolors="white", linewidths=2, zorder=3)
     for k in range(n):
         ax.text(x[k], y[k], str(k + 1), fontsize=9, color="white", weight="bold",
                 ha="center", va="center", zorder=4)
@@ -50,15 +42,6 @@ def plot_road_network(ax, travel, od, terminals, coords):
     ax.axis("off")
     ax.text(0.0, -0.02, "Node size = total trips/hour to and from the node",
             transform=ax.transAxes, fontsize=8, color="0.35", va="top")
-
-    # Legend with fixed-size markers (node sizes vary, so don't reuse the plotted ones)
-    handles = [
-        plt.Line2D([], [], marker="o", ls="", ms=10, color="C1", mec="white",
-                   label=f"Terminal ({is_terminal.sum()}): a route may start/end here"),
-        plt.Line2D([], [], marker="o", ls="", ms=10, color="C0", mec="white",
-                   label=f"Non-terminal ({(~is_terminal).sum()}): pass-through only"),
-    ]
-    ax.legend(handles=handles, loc="upper right", fontsize=8, frameon=False)
 
 
 def plot_demand(ax, fig, od):
@@ -79,18 +62,17 @@ def plot_demand(ax, fig, od):
 
 
 def main() -> None:
-    travel, od, _ = extract_data(INSTANCE_DIR, "mandl1")
-    terminals = np.array(TERMINALS) - 1  # to 0-based indices
+    travel, od = extract_data(INSTANCE_DIR, "mandl1")
     nodes = np.genfromtxt(INSTANCE_DIR / "mandl1_nodes.txt", delimiter=",", skip_header=1, ndmin=2)
     coords = nodes[:, 1:3]  # lat, lon
 
     n_links = int(np.isfinite(travel[np.triu_indices(len(travel), k=1)]).sum())
-    print(f"Nodes: {len(travel)}   Links: {n_links}   Terminals: {len(terminals)}   "
+    print(f"Nodes: {len(travel)}   Links: {n_links}   "
           f"Total demand: {od.sum():,.0f} trips/hour")
 
     fig, (ax_net, ax_od) = plt.subplots(1, 2, figsize=(14, 6), constrained_layout=True,
                                         gridspec_kw=dict(width_ratios=[1.1, 1]))
-    plot_road_network(ax_net, travel, od, terminals, coords)
+    plot_road_network(ax_net, travel, od, coords)
     plot_demand(ax_od, fig, od)
     fig.suptitle(f"Mandl1 benchmark: {len(travel)} nodes, {n_links} links, "
                  f"{od.sum():,.0f} trips/hour", fontsize=13)

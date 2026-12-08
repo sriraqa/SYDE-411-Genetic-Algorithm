@@ -37,15 +37,14 @@ BETA2 = 10.0                      # F2: scale on weighted transfer share
 A, B, C = 0.8, 0.15, 0.05        # F2: importance of 0 / 1 / 2 transfers
 K3, BETA3 = 10.0, -10.0           # F3: upper bound, penalty slope
 
-# Extract travel time, number of passengers per hour, terminals from data folder
-# travel is travel time in minutes between nodes, od is the number of passengers per hour who want to go between nodes, terminals is where the routes may start/end
-def extract_data(instance_dir: Path, name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+# Extract travel time and number of passengers per hour from data folder
+# travel is travel time in minutes between nodes, od is the number of passengers per hour who want to go between nodes
+def extract_data(instance_dir: Path, name: str) -> tuple[np.ndarray, np.ndarray]:
     """Read one instance, e.g. extract_data(DATA_ROOT / "Mumford/Mumford0", "Mumford0").
 
     Returns (0-based node indices):
         travel    n x n travel times in minutes, inf where there is no direct link
         od        n x n demand (trips per hour) from node i to node j
-        terminals indices of nodes where a route may start or end
     """
     nodes = np.genfromtxt(instance_dir / f"{name}_nodes.txt", delimiter=",", skip_header=1, ndmin=2)
     links = np.genfromtxt(instance_dir / f"{name}_links.txt", delimiter=",", skip_header=1, ndmin=2)
@@ -58,9 +57,7 @@ def extract_data(instance_dir: Path, name: str) -> tuple[np.ndarray, np.ndarray,
 
     od = np.zeros((n, n))
     od[demand[:, 0].astype(int) - 1, demand[:, 1].astype(int) - 1] = demand[:, 2]
-
-    terminals = np.flatnonzero(nodes[:, 3] == 1)
-    return travel, od, terminals
+    return travel, od
 
 def shortest_road_times(travel):
     """Tmin: shortest time between every node pair on the road network alone. F1 uses to measure how much of a detour a passenger takes."""
@@ -138,19 +135,16 @@ def assess_fitness(individual, travel, od, tmin):
     return (evaluate_route_set(individual, travel, od, tmin)[0],)  # DEAP wants a tuple
 
 # Do a random route
-def random_route(travel, terminals):
-    """Random walk with no repeated stops, starting and ending at a terminal."""
-    terminal_set = set(terminals.tolist())
+def random_route(travel):
+    """Random walk with no repeated stops, starting at a random node."""
     while True:
-        route = [int(random.choice(terminals))]
+        route = [random.randrange(len(travel))]
         target = random.randint(MIN_STOPS, MAX_STOPS)
         while len(route) < target:
             options = [j for j in np.flatnonzero(np.isfinite(travel[route[-1]])) if j not in route]
             if not options:
                 break
             route.append(int(random.choice(options)))
-        while len(route) >= MIN_STOPS and route[-1] not in terminal_set:
-            route.pop()
         if len(route) >= MIN_STOPS:
             return route
 
@@ -160,14 +154,12 @@ ENABLED_MUTATIONS = ["grow", "shrink", "replace",
                      "bit_flip", "random_reset", "swap", "scramble", "inversion"]
 
 
-def _valid_route(route, travel, terminal_set):
+def _valid_route(route, travel):
     """A route is valid if it respects the length limits, has no repeated stops,
-    starts/ends at terminals, and every consecutive pair has a direct link."""
+    and every consecutive pair has a direct link."""
     if not (MIN_STOPS <= len(route) <= MAX_STOPS):
         return False
     if len(set(route)) != len(route):
-        return False
-    if route[0] not in terminal_set or route[-1] not in terminal_set:
         return False
     return all(np.isfinite(travel[a, b]) for a, b in zip(route, route[1:]))
 
@@ -175,31 +167,30 @@ def _valid_route(route, travel, terminal_set):
 # Each operator takes one route and returns a changed, valid route, or None
 # if it can't change this route without breaking it.
 
-def _grow(route, travel, terminals, ts):
+def _grow(route, travel):
     if len(route) >= MAX_STOPS:
         return None
     at_end = random.random() < 0.5
     end = route[-1] if at_end else route[0]
-    options = [j for j in np.flatnonzero(np.isfinite(travel[end]))
-               if j not in route and j in ts]
+    options = [j for j in np.flatnonzero(np.isfinite(travel[end])) if j not in route]
     if not options:
         return None
     j = int(random.choice(options))
     return route + [j] if at_end else [j] + route
 
 
-def _shrink(route, travel, terminals, ts):
+def _shrink(route, travel):
     if len(route) <= MIN_STOPS:
         return None
     new = route[:-1] if random.random() < 0.5 else route[1:]
-    return new if _valid_route(new, travel, ts) else None
+    return new if _valid_route(new, travel) else None
 
 
-def _replace(route, travel, terminals, ts):
-    return random_route(travel, terminals)  # always succeeds
+def _replace(route, travel):
+    return random_route(travel)  # always succeeds
 
 
-def _bit_flip(route, travel, terminals, ts):
+def _bit_flip(route, travel):
     """Flip one node's 'in this route' bit: if the node is in the route, remove
     it; if not, insert it at some position. Tries nodes in random order."""
     nodes = list(range(len(travel)))
@@ -209,38 +200,38 @@ def _bit_flip(route, travel, terminals, ts):
             candidates = [[s for s in route if s != j]]
         else:
             candidates = [route[:p] + [j] + route[p:] for p in range(len(route) + 1)]
-        candidates = [c for c in candidates if _valid_route(c, travel, ts)]
+        candidates = [c for c in candidates if _valid_route(c, travel)]
         if candidates:
             return random.choice(candidates)
     return None
 
 
-def _random_reset(route, travel, terminals, ts):
+def _random_reset(route, travel):
     """Replace the stop at one random position with a different random node."""
     positions = list(range(len(route)))
     random.shuffle(positions)
     unused = [j for j in range(len(travel)) if j not in route]
     for k in positions:
         candidates = [route[:k] + [j] + route[k + 1:] for j in unused]
-        candidates = [c for c in candidates if _valid_route(c, travel, ts)]
+        candidates = [c for c in candidates if _valid_route(c, travel)]
         if candidates:
             return random.choice(candidates)
     return None
 
 
-def _swap(route, travel, terminals, ts):
+def _swap(route, travel):
     """Swap two stops within the route."""
     pairs = [(a, b) for a in range(len(route)) for b in range(a + 1, len(route))]
     random.shuffle(pairs)
     for a, b in pairs:
         new = route.copy()
         new[a], new[b] = new[b], new[a]
-        if _valid_route(new, travel, ts):
+        if _valid_route(new, travel):
             return new
     return None
 
 
-def _scramble(route, travel, terminals, ts, attempts=50):
+def _scramble(route, travel, attempts=50):
     """Randomly shuffle a sub-segment (3+ stops) of the route."""
     if len(route) < 3:
         return None
@@ -250,19 +241,19 @@ def _scramble(route, travel, terminals, ts, attempts=50):
         segment = route[i:j + 1]
         random.shuffle(segment)
         new = route[:i] + segment + route[j + 1:]
-        if new != route and _valid_route(new, travel, ts):
+        if new != route and _valid_route(new, travel):
             return new
     return None
 
 
-def _inversion(route, travel, terminals, ts):
+def _inversion(route, travel):
     """Reverse a sub-segment of the route."""
     segments = [(i, j) for i in range(len(route)) for j in range(i + 1, len(route))]
     random.shuffle(segments)
     for i, j in segments:
         new = route[:i] + route[i:j + 1][::-1] + route[j + 1:]
         # reversing the whole route gives the same route (routes run both ways)
-        if new != route and new != route[::-1] and _valid_route(new, travel, ts):
+        if new != route and new != route[::-1] and _valid_route(new, travel):
             return new
     return None
 
@@ -273,16 +264,15 @@ MUTATION_OPS = {
     "swap": _swap, "scramble": _scramble, "inversion": _inversion,
 }
 
-def mutate_route_set(individual, travel, terminals):
+def mutate_route_set(individual, travel):
     """Pick one mutation type uniformly at random and apply it to one route.
     If it can't change the chosen route, try the other routes in random order;
     if it can't change any, the route set is left unchanged."""
-    ts = set(terminals.tolist())
     op = MUTATION_OPS[random.choice(ENABLED_MUTATIONS)]
     order = list(range(len(individual)))
     random.shuffle(order)
     for r in order:
-        new = op(individual[r], travel, terminals, ts)
+        new = op(individual[r], travel)
         if new is not None:
             individual[r] = new
             break
@@ -310,7 +300,7 @@ SWEEP = {
     "crossover":       ["one_point", "two_point", "uniform"],
 }
 N_SEEDS = 10
-_DATA = None  # (travel, od, terminals, tmin), set in each worker
+_DATA = None  # (travel, od, tmin), set in each worker
 
 
 def make_evaluator(travel, od, tmin):
@@ -323,14 +313,14 @@ def make_evaluator(travel, od, tmin):
         return cache[key]
     return evaluate
 
-def run_ga(seed, p, travel, od, terminals, tmin):
+def run_ga(seed, p, travel, od, tmin):
     random.seed(seed)
     toolbox = base.Toolbox()
-    toolbox.register("route", random_route, travel, terminals)
+    toolbox.register("route", random_route, travel)
     toolbox.register("individual", tools.initRepeat, creator.Individual, toolbox.route, n=p["route_size"])
     toolbox.register("population", tools.initRepeat, list, toolbox.individual)
     toolbox.register("evaluate", make_evaluator(travel, od, tmin))  # fresh cache per run
-    toolbox.register("mutate", mutate_route_set, travel=travel, terminals=terminals)
+    toolbox.register("mutate", mutate_route_set, travel=travel)
 
     #toolbox.register("mate", tools.cxUniform, indpb=swap_prob)
     # Crossover: each gene is a whole route, so every type keeps routes valid
@@ -371,7 +361,7 @@ def _job(args):
     t0 = time.perf_counter()
     ind, history = run_ga(seed, p, *_DATA)
     elapsed = time.perf_counter() - t0
-    fit, m = evaluate_route_set(ind, _DATA[0], _DATA[1], _DATA[3])
+    fit, m = evaluate_route_set(ind, _DATA[0], _DATA[1], _DATA[2])
     return dict(fit=fit, att=m["att"], dun=m["dun"], secs=elapsed, history=history)
 
 
@@ -490,7 +480,7 @@ def plot_convergence(results, path):
 
 
 def main() -> None:
-    travel, od, terminals = extract_data(DATA_ROOT / "Mumford" / "Mumford0", "Mumford0")
+    travel, od = extract_data(DATA_ROOT / "Mumford" / "Mumford0", "Mumford0")
     tmin = shortest_road_times(travel)
 
     configs = [("baseline", None, BASELINE)]
@@ -504,7 +494,7 @@ def main() -> None:
           f"{'ATT':>8}{'unserved':>10}")
     # Leave 2 cores free so the computer stays usable while it runs
     workers = max(1, (os.cpu_count() or 2) - 2)
-    with Pool(workers, initializer=_init, initargs=((travel, od, terminals, tmin),)) as pool:
+    with Pool(workers, initializer=_init, initargs=((travel, od, tmin),)) as pool:
         for name, v, p in configs:
             runs = pool.map(_job, [(s, p) for s in range(N_SEEDS)])
             r = {k: np.array([run[k] for run in runs]) for k in runs[0]}
